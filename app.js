@@ -19,6 +19,13 @@ const page = renderShell({
   },
 });
 
+// Phone: hamburger opens the sidebar as a drawer
+const bar = document.querySelector(".proto-bar");
+bar.insertAdjacentHTML("afterbegin", '<button class="nav-toggle" aria-label="Menu">☰</button>');
+bar.querySelector(".nav-toggle").addEventListener("click", () => document.body.classList.toggle("nav-open"));
+document.addEventListener("click", (e) => { if (document.body.classList.contains("nav-open") && !e.target.closest(".sidebar, .nav-toggle")) document.body.classList.remove("nav-open"); });
+document.querySelectorAll(".sidebar [data-nav]").forEach((el) => el.addEventListener("click", () => document.body.classList.remove("nav-open")));
+
 function draw() {
   unmount();
   if (view === "home") renderDashboard(page, { onOpenOrders: () => message("Opens Orders filtered to this event") });

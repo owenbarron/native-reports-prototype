@@ -3,6 +3,7 @@
 // row-level data table (Failed Transactions).
 import { html, useMemo, useState, RC, C, SERIES, Card, Segmented, Select, Legend, Spark, Kpi, ChartTooltip, mount,
   int, num, pct, usd, kfmt, short, axisX, axisY, hoverFill, downloadCsv } from "./ui.js";
+import { Builder, RenderSpec, PRESETS, BLANK, SOURCES, exportSpec, loadMine, saveMine } from "./builder.js";
 import { CATEGORIES, REPORTS, CLIENTS, MONTHS, OPS, OPS_LOWER_IS_BETTER, TYPES, WEEKS, FAILED, REASONS, txRequest, txResponse } from "./report-data.js";
 const { ResponsiveContainer, BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip } = RC;
 
@@ -40,18 +41,25 @@ const SPECS = {
 };
 
 // ---------- Catalog ----------
-function Catalog({ open }) {
+function Catalog({ open, mine, create }) {
   const [q, setQ] = useState("");
   const list = REPORTS.filter((r) => !q || (r.title + r.category + r.kind).toLowerCase().includes(q.toLowerCase()));
   const nativeN = REPORTS.filter((r) => r.status === "native").length;
   return html`<div class="rp">
-    <div class="dz-head"><h2 class="ant-typography">Reports</h2></div>
+    <div class="dz-head rp-head"><h2 class="ant-typography">Reports</h2>
+      <span class="rp-head-actions"><button class="ant-btn ant-btn-primary" onClick=${create}>New report</button></span></div>
     <div class="dz-filters">
       <span class="ant-input-affix rp-search"><span class="muted">⌕</span><input placeholder="Search reports" value=${q} onInput=${(e) => setQ(e.target.value)} /></span>
       <span class="dz-muted">${nativeN} of ${REPORTS.length} reports native</span>
       <div class="rp-progress"><i style=${{ width: pct(nativeN / REPORTS.length, 1) }} /></div>
     </div>
-    <div class="rp-cats">${CATEGORIES.map((cat) => {
+    <div class="rp-cats">
+    ${mine.length ? html`<section class="rp-cat rp-mine"><h3>My reports</h3>
+      ${mine.filter((r) => !q || r.spec.title.toLowerCase().includes(q.toLowerCase())).map((r) => html`<button key=${r.id} class="rp-item" onClick=${() => open("mine:" + r.id)}>
+        <span class="rp-item-title">${r.spec.title}</span><span class="rp-item-meta">${SOURCES[r.spec.source]?.label} · ${r.spec.chart}</span>
+        <span class="ant-tag ant-tag-processing">Draft</span></button>`)}
+    </section>` : null}
+    ${CATEGORIES.map((cat) => {
       const items = list.filter((r) => r.category === cat);
       if (!items.length) return null;
       return html`<section key=${cat} class="rp-cat"><h3>${cat}</h3>
@@ -65,7 +73,7 @@ function Catalog({ open }) {
   </div>`;
 }
 
-function Frame({ id, back, children, onExport, onSpec, native }) {
+function Frame({ id, back, children, onExport, onSpec, native, onDuplicate }) {
   const r = REPORTS.find((x) => x.id === id);
   return html`<div class="rp">
     <div class="rp-crumb"><a href="#" onClick=${(e) => { e.preventDefault(); back(); }}>Reports</a><span>/</span><span>${r.category}</span></div>
@@ -73,6 +81,7 @@ function Frame({ id, back, children, onExport, onSpec, native }) {
       <h2 class="ant-typography">${r.title}</h2>
       ${r.refresh ? html`<span class="dz-updated">Updated 4:08 PM · refreshes ${r.refresh.toLowerCase()}</span>` : null}
       ${native ? html`<span class="rp-head-actions">
+        <button class="ant-btn" onClick=${onDuplicate}>Duplicate and edit</button>
         <button class="ant-btn" onClick=${onSpec}>Definition</button>
         <button class="ant-btn" onClick=${onExport}>Export CSV</button>
       </span>` : null}
@@ -300,14 +309,45 @@ function LookerPlaceholder({ id }) {
   </div></div>`;
 }
 
+function MyReport({ item, back, edit, remove }) {
+  return html`<div class="rp">
+    <div class="rp-crumb"><a href="#" onClick=${(e) => { e.preventDefault(); back(); }}>Reports</a><span>/</span><span>My reports</span></div>
+    <div class="dz-head rp-head"><h2 class="ant-typography">${item.spec.title}</h2><span class="ant-tag ant-tag-processing">Draft</span>
+      <span class="rp-head-actions">
+        <button class="ant-btn" onClick=${remove}>Delete</button>
+        <button class="ant-btn" onClick=${() => exportSpec(item.spec)}>Export CSV</button>
+        <button class="ant-btn ant-btn-primary" onClick=${edit}>Edit</button>
+      </span></div>
+    <${Card} title=${SOURCES[item.spec.source].label} extra=${html`<span class="dz-muted">${SOURCES[item.spec.source].view}</span>`}>
+      <${RenderSpec} spec=${item.spec} height=${420} />
+    </${Card}>
+  </div>`;
+}
+
 function ReportsPage({ initial }) {
   const [id, setId] = useState(initial || "");
   const [spec, setSpec] = useState(false);
-  const go = (next) => { setId(next); const u = new URL(location.href); next ? u.searchParams.set("report", next) : u.searchParams.delete("report");
-    history.replaceState(null, "", u); document.querySelector(".page")?.scrollTo?.(0, 0); window.scrollTo(0, 0); };
-  if (!id) return html`<${Catalog} open=${go} />`;
+  const [draft, setDraft] = useState(null); // { spec, id? } while building
+  const [mine, setMine] = useState(loadMine());
+  const go = (next) => { setId(next); setDraft(null); const u = new URL(location.href); next ? u.searchParams.set("report", next) : u.searchParams.delete("report");
+    history.replaceState(null, "", u); window.scrollTo(0, 0); };
+  const build = (s, editId) => { setDraft({ spec: s, id: editId }); window.scrollTo(0, 0); };
+  const save = (s) => {
+    const list = [...mine]; const rid = draft.id || Date.now().toString(36);
+    const i = list.findIndex((r) => r.id === rid); if (i >= 0) list[i] = { id: rid, spec: s }; else list.unshift({ id: rid, spec: s });
+    setMine(list); saveMine(list); go("mine:" + rid);
+  };
+  if (draft) return html`<${Builder} initial=${draft.spec} onSave=${save} onCancel=${() => setDraft(null)} />`;
+  if (!id) return html`<${Catalog} open=${go} mine=${mine} create=${() => build(BLANK)} />`;
+  if (id.startsWith("mine:")) {
+    const item = mine.find((r) => "mine:" + r.id === id);
+    if (!item) return html`<${Catalog} open=${go} mine=${mine} create=${() => build(BLANK)} />`;
+    return html`<${MyReport} item=${item} back=${() => go("")} edit=${() => build(item.spec, item.id)}
+      remove=${() => { const list = mine.filter((r) => r.id !== item.id); setMine(list); saveMine(list); go(""); }} />`;
+  }
   const Native = NATIVE[id];
-  return html`<${Frame} id=${id} back=${() => go("")} onSpec=${() => setSpec(true)} native=${!!Native} onExport=${() => window.__rpExport?.()()}>
+  return html`<${Frame} id=${id} back=${() => go("")} onSpec=${() => setSpec(true)} native=${!!Native}
+    onDuplicate=${() => build(PRESETS[id] || BLANK)} onExport=${() => window.__rpExport?.()()}>
     ${Native ? html`<${Native} setExport=${(f) => { window.__rpExport = f; }} />` : html`<${LookerPlaceholder} id=${id} />`}
     ${spec && Native ? html`<${SpecDrawer} id=${id} close=${() => setSpec(false)} />` : null}
   </${Frame}>`;

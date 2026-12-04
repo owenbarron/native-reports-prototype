@@ -173,8 +173,7 @@ function Stadium({ onOpenOrders }) {
             margin=${{ top: 8, right: 8, bottom: 0, left: 0 }} barCategoryGap="22%"
             onClick=${(st) => { const id = st?.activePayload?.[0]?.payload?.id; if (id) setEventId(id); }}>
             <${CartesianGrid} vertical=${false} stroke=${C.grid} />
-            <${XAxis} dataKey="label" tickLine=${false} axisLine=${{ stroke: C.grid }} tick=${{ fill: C.axis, fontSize: 12 }} interval=${0}
-              tickFormatter=${(v, i) => (perEvent.length > 14 && i % 2 ? "" : v)} />
+            <${XAxis} dataKey="label" tickLine=${false} axisLine=${{ stroke: C.grid }} tick=${{ fill: C.axis, fontSize: 12 }} interval="preserveStartEnd" minTickGap=${10} />
             <${YAxis} tickLine=${false} axisLine=${false} tick=${{ fill: C.axis, fontSize: 12 }} width=${44}
               tickFormatter=${shareMode === "share" ? (v) => pct(v) : kfmt} />
             <${Tooltip} cursor=${{ fill: "rgba(0,152,163,.06)" }} content=${html`<${ChartTooltip}
