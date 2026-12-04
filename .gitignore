@@ -1,0 +1,4 @@
+.DS_Store
+# ProximaNova is licensed; keep it out of the public repo (CSS falls back to the system font)
+kit/fonts/
+.claude/
